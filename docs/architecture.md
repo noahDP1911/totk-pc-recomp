@@ -200,8 +200,9 @@ verified files into the image already consumed by `runtime/romfs.c`.
 
 - The Switch 2 NSOs contain authenticated returns and RCpc loads. The lifter returns through the unsigned guest link
   register and uses the existing acquire-load helper. `runtime/loader.c` (`decode_ctor_flag`) recognizes the
-  authentication hint before each constructor prologue. The Switch 2 init-array counts for main, subsdk0 and sdk
-  are 10,711, 1 and 91. The boot checks and hook sites need a profile for those executables.
+  authentication hint before each constructor prologue. The `ns2e-v143` boot profile checks all three constructors,
+  reserves the SDK's virtual-address mapping range and uses the Switch 2 Edition memory budget. The profile's
+  `--boot` probe mounts the RomFS, reaches `nnMain` and exits at `nvnBootstrapLoader("nvnDeviceInitialize")`.
 - The guest calls NVN 2 and uses Switch 2 SDK behavior, including the upgrade-content mount and newer display and
   audio APIs. TotK NS2E uses Longshot's Horizon and NVN 2 host. Bring up the service and graphics API boundaries
   before wiring the game into the installer.

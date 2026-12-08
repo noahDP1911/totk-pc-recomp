@@ -691,7 +691,13 @@ static const Expect expect_143[] = {
     {"subsdk0", {3424, 10927, 905, 3817}, 19073, 6557, 9092, 663, {9, 0, 654}, 0, 0x20, 45},
     {"sdk", {15013, 10135, 1079, 7832}, 34059, 10, 19036, 8, {8, 0, 0}, 0, 0x400, 83},
 };
-#define expect (RT_V143 ? expect_143 : RT_V110 ? expect_110 : expect_121)
+// Switch 2 Edition 1.4.3, main build 6fc84352. Counts include the relocations expanded from DT_RELR.
+static const Expect expect_ns2e[] = {
+    {"main", {504117, 2721, 28, 714}, 507580, 3463, 0, 745, {0, 16, 692}, 8, 0x1101040, 10711},
+    {"subsdk0", {689, 610, 104, 817}, 2220, 525, 1006, 355, {41, 0, 314}, 0, 0x20, 1},
+    {"sdk", {15660, 9818, 1439, 9673}, 36590, 10, 20920, 8, {8, 0, 0}, 0, 0x4a0, 91},
+};
+#define expect (rt_switch2 ? expect_ns2e : RT_V143 ? expect_143 : RT_V110 ? expect_110 : expect_121)
 
 static int failures;
 #define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("  FAIL: " __VA_ARGS__); putchar('\n'); } } while (0)
@@ -836,7 +842,10 @@ int probe_loader(void) {
     uint32_t strong = 0;
     for (int i = 0; i < nmods; i++) strong += mods[i].strong_unresolved;
     printf("strong unresolved %u\n", strong);
-    CHECK(strong == 0 && stubs == 0, "strong imports are unresolved");
+    // The Switch 2 game's optional Porter module is loaded later through nn::ro.
+    unsigned expected_stubs = rt_switch2 ? 29 : 0;
+    CHECK(strong == expected_stubs && stubs == expected_stubs, "unexpected unresolved imports or stubs (%u, %llu)",
+          strong, (unsigned long long)stubs);
     int linked = hostfn_table_size(0), installed = 0, olinked = hostfn_table_size(1), oinstalled = 0;
     for (int i = 0; i < linked; i++) {
         installed += ovr_used[i];

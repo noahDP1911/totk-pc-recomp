@@ -29,6 +29,9 @@
 #define ALIAS_ALIGN (4 * GiB)
 #define ALIAS_PAGES (ALIAS_SIZE / PAGE)
 #define DEFAULT_POOL 0xCD500000ull       // retail application pool
+#define SWITCH2_POOL (9809ull << 20)     // TotK NS2E docs/totk/notes-host-plan.md, memory available at startup
+#define SWITCH2_HEAP_CAP (10 * GiB)
+#define SWITCH2_VAMM_SIZE (128 * GiB)   // Switch 2 SDK's separate virtual-address mapping region
 #define SYSTEM_RESOURCE_BUDGET (32ull << 20)
 #define MAX_STACK_MAPS 4096
 #define REEXEC_LIMIT 20
@@ -47,6 +50,7 @@ enum { ATTR_PERMISSION_LOCKED = 16 };
 #define R_LIMIT_REACHED 0x10801u
 
 static RtGuestLayout L;
+static RtRange vamm;
 static uint64_t mods_lo, mods_hi;   // fixed module window
 // The stack and heap block: LOW_BASE, plus the texture heap extra (tex_heap_extra_mb or a mod's HeapDef,
 // res_tex_heap_extra_bytes) rounded up to a GiB, so only a player who grows the texture heap reserves more (mem_init).
@@ -349,7 +353,9 @@ void mem_init(void) {
 
     // Stack and heap block, then the alias region above it, both searched below the module window.
     uint64_t low = 0, alias = 0;
-    low_size = LOW_BASE + align_up(res_tex_heap_extra_bytes(), GiB);
+    uint64_t heap_cap = rt_switch2 ? SWITCH2_HEAP_CAP
+                                   : HEAP_CAP + res_tex_heap_extra_bytes() + res_grass_heap_extra_bytes();
+    low_size = rt_switch2 ? align_up(HEAP_OFF + heap_cap, GiB) : LOW_BASE + align_up(res_tex_heap_extra_bytes(), GiB);
     for (uint64_t at = LOW_SEARCH_FROM; at + low_size <= mods_lo && !low; at += GiB)
         if (reserve_at(at, low_size, 1)) low = at;
     if (!low) {
@@ -360,25 +366,36 @@ void mem_init(void) {
     for (uint64_t at = align_up(low + low_size, ALIAS_ALIGN); at + ALIAS_SIZE <= mods_lo && !alias; at += ALIAS_ALIGN)
         if (reserve_at(at, ALIAS_SIZE, 1)) alias = at;
     if (!alias) reexec_or_fail("a 64 GiB alias region below 2^39");
+    if (rt_switch2) {
+        for (uint64_t at = alias + ALIAS_SIZE; at + SWITCH2_VAMM_SIZE <= mods_lo; at += ALIAS_ALIGN) {
+            if (reserve_at(at, SWITCH2_VAMM_SIZE, 0)) {
+                vamm = (RtRange){at, SWITCH2_VAMM_SIZE};
+                break;
+            }
+        }
+        if (!vamm.size) reexec_or_fail("a Switch 2 virtual-address mapping region below 2^39");
+    }
 
     plat_mem_fault_hook(mem_fault);   // before the crash handler
     alias_pages = calloc(ALIAS_PAGES, 1);
     if (!alias_pages) rt_fatal("memory: cannot allocate the alias page map");
 #ifdef _WIN32
     const char *lazy = cfg_get("TOTK_HEAP_LAZY");
-    heap_lazy = lazy && atoi(lazy) != 0;   // opt-in: an untouched heap page then faults on its first read too
+    heap_lazy = lazy ? atoi(lazy) != 0 : rt_switch2;   // the Switch 2 heap commits on first use
     plat_mem_fault_reads(heap_lazy);
 #endif
     const char *pool = cfg_get("TOTK_APP_POOL");
     L = (RtGuestLayout){
         .aslr = {low, RT_ADDRESS_LIMIT - low},
         .stack = {low + STACK_OFF, STACK_SIZE},
-        .heap = {low + HEAP_OFF, HEAP_CAP + res_tex_heap_extra_bytes() + res_grass_heap_extra_bytes()},
+        .heap = {low + HEAP_OFF, heap_cap},
         .alias = {alias, ALIAS_SIZE},
         .kernel = {RT_KERNEL_BASE, RT_KERNEL_SIZE},
         .hostfn = {RT_HOSTFN_BASE, RT_HOSTFN_SIZE},
         .pool = pool ? strtoull(pool, NULL, 0)
-                     : DEFAULT_POOL + res_heap_extra_bytes() + res_tex_heap_extra_bytes() + res_grass_heap_extra_bytes(),
+                     : rt_switch2 ? SWITCH2_POOL
+                                  : DEFAULT_POOL + res_heap_extra_bytes() + res_tex_heap_extra_bytes() +
+                                        res_grass_heap_extra_bytes(),
     };
     if (!L.pool) rt_fatal("memory: TOTK_APP_POOL is 0");
     if (heap_lazy && !(lazy_map = calloc(L.heap.size / LAZY_CHUNK + 1, 1)))
@@ -669,6 +686,7 @@ static void taken_gap(uint64_t a, uint64_t *base, uint64_t *size) {
     known[n++] = L.alias;
     known[n++] = L.kernel;
     known[n++] = L.hostfn;
+    if (vamm.size) known[n++] = vamm;
     for (int i = 0; i < ldr_count(); i++) known[n++] = (RtRange){ldr_module(i)->base, ldr_module(i)->size};
     for (int i = 0; i < n; i++) {
         uint64_t e = known[i].base + known[i].size;
@@ -726,6 +744,8 @@ uint32_t mem_query(uint64_t a, RtMemoryInfo *out) {
         uint64_t s = run_start(alias_pages, p, v), e = run_end(alias_pages, p, ALIAS_PAGES, v);
         r = (RtMemoryInfo){.base = L.alias.base + s * PAGE, .size = (e - s) * PAGE, .state = v ? ST_NORMAL : ST_FREE,
                            .perm = v ? PERM_RW : PERM_NONE};
+    } else if (a - vamm.base < vamm.size) {
+        r = (RtMemoryInfo){.base = vamm.base, .size = vamm.size, .state = ST_FREE};
     } else if ((mi = module_index(a)) >= 0) {
         const RtLoaded *m = ldr_module(mi);
         uint64_t off = (a - m->base) & ~(PAGE - 1), lo = off, hi = off + PAGE;
@@ -791,9 +811,13 @@ int mem_info(uint32_t id, uint64_t *out) {
     case 13: v = L.aslr.size; break;
     case 14: v = L.stack.base; break;
     case 15: v = L.stack.size; break;
-    case 16: v = SYSTEM_RESOURCE_BUDGET; break;
+    case 16: v = rt_switch2 ? (72ull << 20) : SYSTEM_RESOURCE_BUDGET; break;   // main.npdm
     case 17: v = sizeof stack_maps + ALIAS_PAGES; break;   // system resource in use: our bookkeeping
     case 28: v = 0; break;   // AliasRegionExtraSize: no kernel-owned extension
+    case 29: case 30: case 33:
+        if (!vamm.size) return 0;
+        v = id == 29 ? vamm.base : id == 30 ? vamm.size : PAGE;
+        break;
     default: return 0;
     }
     *out = v;

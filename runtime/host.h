@@ -157,7 +157,7 @@ uint32_t mem_query(uint64_t a, RtMemoryInfo *out);                              
 extern void (*mem_query_hook)(uint64_t a, RtMemoryInfo *r);   // plugin service run only: adjusts mem_query's answer
 uint32_t mem_map_physical(uint64_t a, uint64_t n);                              // 0x2C
 uint32_t mem_unmap_physical(uint64_t a, uint64_t n);                            // 0x2D
-int mem_info(uint32_t id, uint64_t *out);                  // GetInfo memory ids 2-7, 12-17, 21, 22, 28; 0 if not a memory id
+int mem_info(uint32_t id, uint64_t *out);                  // GetInfo memory queries, including the Switch 2 mapping region
 void *mem_kernel_alloc(uint64_t size, uint64_t align);     // zeroed, guest-visible, in the kernel region; align <= 64 KiB
 uint64_t mem_written_pages(uint64_t addr, uint64_t size, uint64_t *pages, uint64_t max);
                                                            // GetWriteWatch(RESET): fills pages[] (4 KiB addresses)
@@ -243,6 +243,7 @@ extern const RtFileHash rt_exefs_sha256[];                 // tools/data/expecte
 extern const int rt_exefs_sha256_count;
 extern const char rt_default_exefs[], rt_default_romfs[], rt_default_profile[];
 extern const int rt_game_version;                          // the game build: 110 (1.1.0), 121 (1.2.1) or 143 (1.4.3)
+extern const int rt_switch2;                               // Switch 2 Edition boot profile
 extern const char rt_port_version[];                       // VERSION at the build's root: 0.1.0, 0.1.0+973c626 in a release
 #define RT_V110 (rt_game_version == 110)                    // 1.1.0: its own boot constants and data slots
 #define RT_V143 (rt_game_version >= 143)

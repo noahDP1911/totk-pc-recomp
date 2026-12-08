@@ -253,8 +253,20 @@ contains the upgrade files by comparing their sizes and hashes in the table. The
 for this build. Extraction publishes a new output directory after verification, with `exefs-hashes.json` available
 for development builds that pass `tools/build_game.py --expected`.
 
-These are development artifacts. A playable Switch 2 build also needs a Switch 2 guest profile, host services and
-an NVN 2 renderer. See [Switch 2 Edition runtime work](architecture.md#switch-2-edition-runtime-work).
+Build the Switch 2 boot executable with the normal toolchain in the Python 3.12 environment. Use the staged ExeFS
+without a Switch 1 patch table. For example, on Windows from PowerShell:
+
+```powershell
+.venv\Scripts\python recomp\gen.py --exefs build\extracted\ns2e-v143\exefs --out generated\ns2e-v143
+.venv\Scripts\python tools\build_game.py --version ns2e-v143
+.\build\ns2e-v143\totk.exe --selftest
+.\build\ns2e-v143\totk.exe --probe-loader
+.\build\ns2e-v143\totk.exe --boot
+```
+
+On Linux use `.venv/bin/python`, slash-separated paths, and `build/ns2e-v143/totk`. The `--boot` target is the
+guest's first NVN 2 bootstrap call. It exits there before starting the renderer. See
+[Switch 2 Edition runtime work](architecture.md#switch-2-edition-runtime-work).
 
 ## Checks
 

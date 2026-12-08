@@ -459,6 +459,15 @@ static void check_layout(void) {
            (unsigned long long)g->kernel.base, (unsigned long long)g->hostfn.base);
     CHECK(g->alias.base + g->alias.size <= lay[0].base && g->heap.base + g->heap.size <= g->alias.base,
           "guest regions overlap");
+    if (rt_switch2) {
+        uint64_t base = 0, size = 0, page = 0;
+        RtMemoryInfo info;
+        CHECK(mem_info(29, &base) && mem_info(30, &size) && mem_info(33, &page) && size && page == 0x1000 &&
+                  base >= g->alias.base + g->alias.size && base + size <= lay[0].base,
+              "Switch 2 virtual-address mapping region overlaps the guest layout");
+        CHECK(mem_query(base, &info) == 0 && info.base == base && info.size == size && info.state == 0,
+              "Switch 2 virtual-address mapping region does not start free");
+    }
 }
 
 // Every function start dispatches to its own function. The word after a start (unless that is a start too), a
@@ -548,8 +557,9 @@ static void check_memory(void) {
           "MapPhysicalMemory beyond the pool is not LimitReached");
     mem_query(RT_HOSTFN_BASE + 0x40, &q);
     CHECK(q.state == 0x10 && q.base == RT_HOSTFN_BASE, "QueryMemory on the host-function window");
-    mem_query(g->alias.base + g->alias.size + 0x1000, &q);
-    CHECK(q.state == 3 && q.base == g->alias.base + g->alias.size, "QueryMemory on host memory");
+    uint64_t host_gap = g->hostfn.base + g->hostfn.size;
+    mem_query(host_gap, &q);
+    CHECK(q.state == 3 && q.base == host_gap, "QueryMemory on host memory");
     CHECK(mem_set_heap_size(0, &heap) == 0, "SetHeapSize 0");
     printf("memory: heap, physical memory, stack move, QueryMemory, GetInfo: %s\n", failures > before ? "FAIL" : "ok");
 }
@@ -655,8 +665,9 @@ static void portable_paths(RtConfig *c) {
 int main(int argc, char **argv) {
     mem_init();   // first: claim the guest address space before anything else can land there; reads totk.ini
     // The build that wrote the log, at its top: an attached log from another install or version shows at a glance.
-    rt_log("version: TotK Recomp %s, game %d.%d.%d", rt_port_version, rt_game_version / 100, rt_game_version / 10 % 10,
-           rt_game_version % 10);
+    if (rt_switch2) rt_log("version: TotK Recomp %s, Switch 2 Edition 1.4.3 boot profile", rt_port_version);
+    else rt_log("version: TotK Recomp %s, game %d.%d.%d", rt_port_version, rt_game_version / 100,
+                rt_game_version / 10 % 10, rt_game_version % 10);
     // A restart from the settings menu (gfx_present.c gfx_window_closed) starts this process while the one it replaces
     // is still exiting: its log, RomFS and saves are free once it is gone.
     if (plat_restart_wait(30000) < 0) rt_log("restart: the previous process still runs after 30 s; starting anyway");
@@ -717,6 +728,11 @@ int main(int argc, char **argv) {
     }
     if (cfg.shot && !cfg.seconds) return usage(argv[0]);
     if (cfg.seconds && mode) return usage(argv[0]);
+    if (rt_switch2 && (!mode || !strcmp(mode, "--plugin-init") ||
+                       !strcmp(mode, "--prepare-shaders") || !strcmp(mode, "--warm-shaders"))) {
+        rt_log("Switch 2 Edition 1.4.3 currently supports --boot up to the NVN 2 bootstrap call");
+        return 2;
+    }
     if (!mode) {   // the loading window (loadwin.c), with the lines logged so far
         size_t early_n = g_log_early_n < sizeof g_log_early ? g_log_early_n : sizeof g_log_early;
         lw_start(g_log_early, early_n);

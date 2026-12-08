@@ -198,6 +198,11 @@ static void ov_resume_enabled(Cpu *c) { plat_xchg32(&notify_resume, (int32_t)(ar
 static void ov_operation_enabled(Cpu *c) { plat_xchg32(&notify_operation, (int32_t)(arg_x(c, 0) & 0xff)); }
 static void ov_performance_enabled(Cpu *c) { plat_xchg32(&notify_performance, (int32_t)(arg_x(c, 0) & 0xff)); }
 
+// The host keeps the Switch 2 system graphics scale at tier zero (full size).
+// The renderer's internal resolution is independent, so the system never posts a scale notification.
+static void ov_graphics_scale(Cpu *c) { ret_x(c, 0); }
+static void ov_graphics_scale_notifications(Cpu *c) { (void)c; }
+
 // ==== nn::oe, applet, am, prepo, nfp, err (applet_host.c)
 static PlatMutex lock = PLAT_MUTEX_INIT;
 static PlatCond message_cv = PLAT_COND_INIT;
@@ -907,6 +912,8 @@ HOST_OVERRIDE("_ZN2nn2oe20GetCurrentFocusStateEv", ov_focus_state);
 HOST_OVERRIDE("_ZN2nn2oe28SetResumeNotificationEnabledEb", ov_resume_enabled);
 HOST_OVERRIDE("_ZN2nn2oe42SetOperationModeChangedNotificationEnabledEb", ov_operation_enabled);
 HOST_OVERRIDE("_ZN2nn2oe44SetPerformanceModeChangedNotificationEnabledEb", ov_performance_enabled);
+HOST_OVERRIDE("_ZN2nn2oe23GetCurrentGraphicsScaleEv", ov_graphics_scale);
+HOST_OVERRIDE("_ZN2nn2oe42SetGraphicsScaleChangedNotificationEnabledEb", ov_graphics_scale_notifications);
 
 HOST_OVERRIDE("_ZN2nn6applet23GetPreviousProgramIndexEv", ov_previous_program);
 HOST_OVERRIDE("_ZN2nn6applet23GetAppletResourceUserIdEv", ov_aruid);

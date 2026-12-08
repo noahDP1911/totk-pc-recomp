@@ -129,7 +129,7 @@ static void get_info(Cpu *c, uint64_t pc) {
     case 11:                                    // random entropy
         if (!plat_random(&v, sizeof v)) rt_fatal("GetInfo 11: no random bytes from the system");
         break;
-    case 18: v = PROGRAM_ID; break;
+    case 18: v = rt_switch2 ? 0x0400f2c0115b6001ull : PROGRAM_ID; break;
     case 20: v = user_exception_context(); break;   // the SDK keeps e.g. the dying message at +0x1C0
     case 23: v = 1; break;
     case 65001: v = CUR_PROCESS; break;   // Mesosphere's current process handle (exlaunch's way to its own memory)

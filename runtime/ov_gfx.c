@@ -33,8 +33,10 @@ static void ov_devtools_allocator(Cpu *c) { set_allocator(c, &nv.devtools); }
 // void nv::InitializeGraphics(void *memory, size_t size)
 static void ov_initialize_graphics(Cpu *c) {
     uint64_t mem = arg_x(c, 0), size = arg_x(c, 1);
-    if (!mem || !size) rt_fatal("nv::InitializeGraphics: no graphics work memory (%#llx, %#llx)", (unsigned long long)mem,
-                                (unsigned long long)size);
+    // The NVN 2 SDK can use its registered allocator without a caller-supplied work region.
+    if ((!mem || !size) && !(rt_switch2 && !mem && !size))
+        rt_fatal("nv::InitializeGraphics: no graphics work memory (%#llx, %#llx)", (unsigned long long)mem,
+                 (unsigned long long)size);
     plat_mutex_lock(&lock);
     nv.memory = mem;
     nv.memory_size = size;

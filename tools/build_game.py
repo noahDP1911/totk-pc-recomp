@@ -241,6 +241,7 @@ TOOLCHAIN_BIN = None   # llvm-mingw bin directory, set by main() for --toolchain
 DEPS = None            # the deps directory of an llvm-mingw build
 # tools/data/expected-<display version>.json for each build version name.
 DISPLAY_VERSIONS = {'v0': '1.0.0', 'v110': '1.1.0', 'v112': '1.1.2', 'v121': '1.2.1', 'v143': '1.4.3'}
+SWITCH2_BOOT = 'ns2e-v143'
 
 GiB = 1 << 30
 # Peak commit of one compile, 1.2.1 at -O1 (2026-10-20): 120-180 MiB per ~3 MiB chunk, 568 MiB for main_table.c
@@ -494,7 +495,8 @@ def module_glue(layout, linked, hashes, paths, version, plugins=None, plt=()):
     for name in ('exefs', 'romfs', 'profile'):
         out.append(f'const char rt_default_{name}[] = {c_string(paths[name].as_posix())};')
     number = int(DISPLAY_VERSIONS[version].replace('.', '')) if version in DISPLAY_VERSIONS else 0   # 1.4.3 -> 143
-    out += [f'const int rt_game_version = {number};', f'const char rt_port_version[] = {c_string(port_version())};', '']
+    out += [f'const int rt_game_version = {number};', f'const int rt_switch2 = {int(version == SWITCH2_BOOT)};',
+            f'const char rt_port_version[] = {c_string(port_version())};', '']
     return '\n'.join(out)
 
 
@@ -1108,7 +1110,7 @@ def mib(n):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--version', default='v121', help='game version (default v121)')
+    ap.add_argument('--version', default='v121', help='game version (default v121, ns2e-v143 for the Switch 2 boot probe)')
     ap.add_argument('--cpu', choices=('v2', 'v3'), default='v3',
                     help='target CPU level: v3 (AVX2/FMA, default) or v2 (SSE4.2, for older CPUs; slower)')
     ap.add_argument('--gen', type=Path, help='generated C directory (default generated/<version>)')
@@ -1190,6 +1192,10 @@ def main():
                  'tools/extract.py (it writes extracted/<version> into the [work] dir of config.local.toml), pass '
                  '--romfs DIR, or --no-romfs to build without it')
     expected = args.expected
+    if not expected and args.version == SWITCH2_BOOT:
+        expected = paths['exefs'].parent / 'exefs-hashes.json'
+        if not expected.is_file():
+            sys.exit(f'{expected} not found: stage the Switch 2 NUP with tools/extract_nup.py')
     if not expected:
         if args.version not in DISPLAY_VERSIONS:
             sys.exit(f'no expected hashes known for {args.version}; pass --expected')

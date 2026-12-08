@@ -19,6 +19,7 @@ __pycache__/
 *.xcz
 *.nsp
 *.nsz
+*.nup
 *.nca
 *.ncz
 *.tik

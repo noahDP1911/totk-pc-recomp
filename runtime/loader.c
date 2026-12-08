@@ -319,20 +319,23 @@ static void parse_dynamic(Mod *m) {
     m->njmprel = pltsz / sizeof(Elf64Rela);
 }
 
-// The constructor state flag DT_INIT checks: ADRP xN at DT_INIT+16, LDR wM, [xN, #imm] at +20 or +24
-// (MNG scripts/prepare_runtime.py).
+// DT_INIT checks its constructor state through ADRP and LDR after the stack prologue
+// (MacNativeGames scripts/prepare_runtime.py). Switch 2 inserts a pointer-authentication hint before the prologue.
 static uint64_t decode_ctor_flag(const Mod *m) {
     uint64_t init = m->pub.init;
     if (!init) return 0;
-    uint32_t a = rd32(init + 16);
+    uint32_t first = rd32(init);
+    uint64_t adrp = init + 16;
+    if (first == 0xd503233fu || first == 0xd503237fu) adrp += 4;  // PACIASP or PACIBSP
+    uint32_t a = rd32(adrp);
     if ((a & 0x9f000000u) != 0x90000000u) return 0;
     uint32_t reg = a & 31;
-    for (int at = 20; at <= 24; at += 4) {
-        uint32_t w = rd32(init + at);
+    for (int at = 4; at <= 8; at += 4) {
+        uint32_t w = rd32(adrp + at);
         if ((w & 0xffc00000u) != 0xb9400000u || ((w >> 5) & 31) != reg) continue;
         int64_t imm = (int64_t)(((a >> 29) & 3) | (((a >> 5) & 0x7ffff) << 2));
         imm = (imm ^ (1 << 20)) - (1 << 20);
-        uint64_t flag = ((init + 16) & ~0xFFFull) + (uint64_t)(imm << 12) + ((w >> 10) & 0xfff) * 4;
+        uint64_t flag = (adrp & ~0xFFFull) + (uint64_t)(imm * 4096) + ((w >> 10) & 0xfff) * 4;
         uint64_t data = m->pub.base + m->pub.data_off;
         return flag >= data && flag < m->pub.base + m->pub.size ? flag : 0;
     }

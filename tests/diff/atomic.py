@@ -8,6 +8,8 @@ LSE. So this test enumerates every variant and runs short sequences, with the mo
 - STXR and STXP alone (fail without a monitor);
 - LDADD, LDCLR, LDEOR, LDSET, LDSMAX, LDSMIN, LDUMAX, LDUMIN and SWP, every size and ordering;
 - CAS and CASP, every size and ordering, with the compare value equal to memory in half of the cases.
+- LDAPR, including the byte and halfword forms, with register and SP addresses.
+- PACIA/XPACI and RETAA/RETAB with unsigned guest code pointers.
 
 Needs no game files. Usage: atomic.py [--cases K] [--seed S] [--jobs J]
 """
@@ -69,6 +71,8 @@ def tests(r):
     """[(words, rn, kind)]: kind 'cas'/'casp' marks compare-and-swap tests (state gets a matching compare value)."""
     out = []
     for size in range(4):
+        for rn, rt in ((7, 9), (31, 6), (7, 31)):
+            out.append(([(size << 30) | 0x38BFC000 | (rn << 5) | rt], rn, 'ldap'))
         for a in (0, 1):
             for rel in (0, 1):
                 for o3, opc in [(0, k) for k in range(8)] + [(1, 0)]:
@@ -103,6 +107,7 @@ def tests(r):
             if rn != 31:
                 add = 0x91004000 | rn << 5 | rn  # add xn, xn, #16
                 out.append(([ldxp(sz, o0, rt2, rn, rt), add, stxp(sz, o0, rs, d2, rn, d1)], rn, 'excl'))
+    out.extend((words, 31, 'pointer') for words in ([0xDAC10128, 0xDAC143E8], [0xD65F0BFF], [0xD65F0FFF]))
     return out
 
 
@@ -169,7 +174,8 @@ def main():
     for i, (words, _, _) in enumerate(ts):
         pc = CODE + SLOT * (i + 1)
         code += words + [0] * (SLOT // 4 - len(words))
-        bodies.append(' '.join(lifter.lift(w, pc + 4 * j).code for j, w in enumerate(words)))
+        lifted = [lifter.lift(w, pc + 4 * j) for j, w in enumerate(words)]
+        bodies.append(' '.join('c->pc = c->x[30];' if ins.kind == 'ret' else ins.code for ins in lifted))
     code_bytes = struct.pack(f'<{len(code)}I', *code)
     work = ROOT / 'build' / 'test' / 'atomic'
     work.mkdir(parents=True, exist_ok=True)
@@ -186,6 +192,8 @@ def main():
         pc = CODE + SLOT * (k + 1)
         for _ in range(args.cases):
             fpcr, x, sp, nzcv, v = make_case(r, words, rn, kind, buf0)
+            if kind == 'pointer':
+                x[8], x[30] = CODE, CODE
             if unicorn_wrong(words[0]):
                 cases.append((k, fpcr, x, sp, nzcv, v, True))
                 expect.append(model_signed_minmax(words[0], x, sp, nzcv, v, buf0))
@@ -206,7 +214,7 @@ def main():
         print(f'harness failed: {err}' + (f', stopped at {" ; ".join(dis(w) for w in ts[k][0])}' if k is not None else ''))
     fails, nfail = {}, 0
     for case, want, got in zip(cases, expect, recs):
-        d = diff_state(got, want, check_pc=False, check_mem=True)
+        d = diff_state(got, want, check_pc=ts[case[0]][0][0] in (0xD65F0BFF, 0xD65F0FFF), check_mem=True)
         if d:
             nfail += 1
             fails.setdefault(case[0], d[:4])

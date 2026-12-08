@@ -295,6 +295,9 @@ class Lifter:
             t = pc + sext(bits(w, 5, 14), 14) * 4
             return Insn('bcond', target=t, cond=f'(({X(rt)} >> {b}) & 1) {"!=" if nz else "=="} 0')
         if bits(w, 25, 7) == 0b1101011:  # branch register
+            if w in (0xD65F0BFF, 0xD65F0FFF):  # RETAA / RETAB
+                # The host keeps guest return addresses unsigned.
+                return Insn('ret')
             opc, rn = bits(w, 21, 4), bits(w, 5, 5)
             if bits(w, 16, 5) != 31 or bits(w, 10, 6) or bits(w, 0, 5):
                 raise Unsupported('branch reg variant')
@@ -459,6 +462,9 @@ class Lifter:
         size, A, R, rs, o3, opc, rn, rt = (bits(w, 30, 2), bits(w, 23, 1), bits(w, 22, 1), bits(w, 16, 5),
                                            bits(w, 15, 1), bits(w, 12, 3), bits(w, 5, 5), bits(w, 0, 5))
         nbits = 8 << size
+        if w & 0x3FFFFC00 == 0x38BFC000:  # LDAPR / LDAPRB / LDAPRH
+            # An acquire load is sufficient on the host. RCpc does not require the stronger LDAR ordering.
+            return Insn('op', set_reg(size == 3, rt, f'lda{nbits}({XS(rn)})'))
         t = f'uint{nbits}_t'
         p, v = f'({t} *)(uintptr_t)({XS(rn)})', f'({t}){X(rs)}'
         order = ('__ATOMIC_RELAXED', '__ATOMIC_RELEASE', '__ATOMIC_ACQUIRE', '__ATOMIC_ACQ_REL')[A << 1 | R]
@@ -596,6 +602,9 @@ class Lifter:
     # ------------------------------------------------------------ data processing (reg)
 
     def dp_reg(self, w, pc):
+        if w & 0xFFFFFC00 == 0xDAC10000 or w & 0xFFFFFFE0 == 0xDAC143E0:  # PACIA / XPACI
+            # Guest code pointers are ordinary unsigned host addresses.
+            return Insn('op', '/* unsigned code pointer */')
         sf = bits(w, 31, 1)
         rd, rn, rm = bits(w, 0, 5), bits(w, 5, 5), bits(w, 16, 5)
         size = 64 if sf else 32

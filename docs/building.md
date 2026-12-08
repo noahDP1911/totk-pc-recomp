@@ -236,6 +236,26 @@ well: the shadow copies are chosen for the measured cost above, not for a missin
 The Deck's GPU (Van Gogh) has no native ASTC, so its textures go through the compute decoder (`runtime/vk_astc.c`,
 `TOTK_ASTC`) as on desktop AMD GPUs without it; frame times measured there include it.
 
+## Switch 2 Edition development input
+
+The developer extractor accepts a NUP containing the Switch 2 Edition 1.4.3 program (`0400F2C0115B6001`, main build
+`6fc84352`) and its upgrade pack (`0100F2C0115B7001`). Use Python 3.14 and your own dump. Reading it needs no keys.
+
+```sh
+python tools/extract_nup.py /path/to/your-game.nup
+python tools/extract_nup.py /path/to/your-game.nup --out build/extracted/ns2e-v143
+python tools/romfs_index.py --romfs build/extracted/ns2e-v143/romfs --out build/extracted/ns2e-v143
+```
+
+The first command verifies the table of contents and the main NSO. With `--out`, extraction also verifies the
+staged ExeFS and program RomFS payloads against the archive's file hashes. It checks that the program tree already
+contains the upgrade files by comparing their sizes and hashes in the table. The indexed image takes about 19.4 GB
+for this build. Extraction publishes a new output directory after verification, with `exefs-hashes.json` available
+for development builds that pass `tools/build_game.py --expected`.
+
+These are development artifacts. A playable Switch 2 build also needs a Switch 2 guest profile, host services and
+an NVN 2 renderer. See [Switch 2 Edition runtime work](architecture.md#switch-2-edition-runtime-work).
+
 ## Checks
 
 Before a commit:

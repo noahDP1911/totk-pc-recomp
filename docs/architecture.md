@@ -189,3 +189,34 @@ Why Vulkan rather than D3D12 or wgpu:
 - Analysis: Ghidra with the Switch loader, Capstone, `llvm-objdump`.
 - Players: the installer ([installer.md](installer.md)) builds the game code on the player's machine with a bundled llvm-mingw, so no recompiled code is ever distributed.
 
+
+## Switch 2 Edition runtime work
+
+The development extractor stages an ExeFS and an indexed RomFS from NUP. Its program selection checks the title
+and package kind, then reads the build ID from the main NSO. The 1.4.3 program and upgrade have the same numeric
+package version. TotK NS2E's `builder/crates/game-files/src/nup.rs`, `Nup::pick_title`, likewise selects a package
+that has an executable. Its builder retains an index into the original NUP, while this extractor streams the
+verified files into the image already consumed by `runtime/romfs.c`.
+
+- The Switch 2 NSOs contain authenticated returns and RCpc loads. The lifter returns through the unsigned guest link
+  register and uses the existing acquire-load helper. `runtime/loader.c` (`decode_ctor_flag`) recognizes the
+  authentication hint before each constructor prologue. The Switch 2 init-array counts for main, subsdk0 and sdk
+  are 10,711, 1 and 91. The boot checks and hook sites need a profile for those executables.
+- The guest calls NVN 2 and uses Switch 2 SDK behavior, including the upgrade-content mount and newer display and
+  audio APIs. TotK NS2E uses Longshot's Horizon and NVN 2 host. Bring up the service and graphics API boundaries
+  before wiring the game into the installer.
+- The dump contains both `Nin_NX_NVN` and `Nin_Ounce_NVN2` assets. The Switch 2 shader path needs to select the NVN 2
+  assets and recognize their control records, including archives without a platform suffix. Longshot lowers Ampere
+  SM86 shader instructions before translating to SPIR-V, while this repository's current translator reads Maxwell.
+  Keep shader and pipeline caches keyed to the guest graphics profile.
+- Verify texture descriptors, block-linear addressing and views using actual uploads and render targets. TotK's
+  packaged textures can retain the original GOB layout. GPU-produced textures also need a correct readback path.
+  An important regression test is an Ampere wide local load with the address register also a destination. TotK NS2E
+  v0.2.0 traced broken Ultrahand picking to loss of the remaining words in that load.
+- Compare a title screen, an outdoor scene, a shrine and the Depths with the Switch 2 reference. Check terrain,
+  foliage, lighting, textures and UI; exercise Ultrahand and the Purah Pad camera, which depend on GPU results
+  reaching the CPU. Track shader failures, skipped draws and Vulkan validation messages alongside screenshots.
+
+Sources include the [NUP specification](https://github.com/a55uka/nup/blob/meow/SPEC.md),
+[Longshot source](https://git.magicbean.dev/HumanBean/Longshot),
+[TotK NS2E v0.2.0](https://github.com/conongnang/totk-sw2-recomp/releases/tag/v0.2.0).

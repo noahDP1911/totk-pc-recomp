@@ -48,6 +48,8 @@ def classify(w):
         return 'skip'  # exclusives need a paired load; CAS is ARMv8.1; both are covered by atomic.py
     if (w & 0x3F200C00) == 0x38200000:  # LSE atomics, ARMv8.1: atomic.py
         return 'skip'
+    if w in (0xD65F0BFF, 0xD65F0FFF) or w & 0xFFFFFC00 == 0xDAC10000 or w & 0xFFFFFFE0 == 0xDAC143E0:
+        return 'skip'  # pointer authentication is absent on the A57
     if (w & 0xFF000000) == 0xD4000000:  # SVC, BRK, HLT
         return 'skip'
     if (w & 0xFFFF0000) == 0:  # UDF
